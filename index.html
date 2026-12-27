@@ -1559,6 +1559,12 @@ tr.is-highlight > :last-child { box-shadow: 12px 0 var(--fill-tertiary); }
 .x-layout-menu .x-addrow .x-cta { min-height: 38px; padding: 0 14px; font-size: 14px; }
 /* Beneficios como fila de íconos simple. */
 .x-layout-menu .x-perk { background: transparent; border: 1px solid color-mix(in srgb, var(--x-text) 12%, transparent); box-shadow: none; }
+/* En PC, miniaturas más grandes para que se vea bien el producto. */
+@media (min-width: 760px) {
+  .x-layout-menu .photo-card { grid-template-columns: 132px minmax(0, 1fr); gap: 20px; }
+  .x-layout-menu .photo-card__photos, .x-layout-menu .x-noimg { width: 132px; border-radius: 16px; }
+  .x-layout-menu .photo-card__stage { border-radius: 16px; }
+}
 
     </style>
     <script>
