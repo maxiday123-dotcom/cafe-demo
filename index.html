@@ -1987,7 +1987,9 @@ const CONFIG = {
         const days = Array.isArray(h.days) ? h.days.map(Number).filter((d) => d >= 0 && d <= 6) : [0, 1, 2, 3, 4, 5, 6];
         return { open: t(h.open, "09:00"), close: t(h.close, "20:00"), block: h.block === true, days, daysLabel: String(h.daysLabel || "") };
       };
-      HP.hcfg = () => HP.normHours(HP.site && HP.site.hours);
+      // Horario: CONFIG.hours, pisado por lo que el dueño guarde en el panel (demo: localStorage "overrides".hours).
+      HP.hoursOv = () => { const ov = HP.DEMO ? HP.ls.get("overrides", {}) : {}; return ov && HP.isObj(ov.hours) ? ov.hours : null; };
+      HP.hcfg = () => { const o = HP.hoursOv(); return HP.normHours(Object.assign({}, HP.site && HP.site.hours, o || {}, o ? { daysLabel: "" } : {})); };
       /* ---------- Mercado Pago ---------- */
       HP.PAY = { alias: "", cvu: "", holder: "", link: "" };
       HP.normPay = function (p) {
@@ -2273,7 +2275,7 @@ const CONFIG = {
                 (s.cta2Text ? '<a class="btn" href="' + e(s.cta2Link || "#") + '">' + e(s.cta2Text) + "</a>" : "") +
                 "</div>"
               : "") +
-            (s.meta ? '<p class="x-hero__meta">' + e(s.meta) + "</p>" : "") +
+            (HP.hoursOv() ? '<p class="x-hero__meta">Abierto ' + e(HP.hoursText()) + "</p>" : s.meta ? '<p class="x-hero__meta">' + e(s.meta) + "</p>" : "") +
             "</div>" +
             (img ? '<img class="x-hero__img" src="' + e(img) + '" alt="' + e(s.imageAlt || s.title) + '" />' : "") +
             "</section>"
@@ -3571,7 +3573,7 @@ const CONFIG = {
         const h = HP.hcfg();
         if (h.daysLabel) return h.daysLabel;
         if (!h.days.length || h.days.length === 7) return "todos los días";
-        return h.days.slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => HP.DAYS_SHORT[d]).join(", ");
+        return h.days.slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => HP.DAYS_SHORT[d]).join(", ").replace(/, ([^,]*)$/, " y $1");
       };
       HP.hoursText = () => { const h = HP.hcfg(); return HP.daysText() + " de " + HP.hShort(h.open) + " a " + HP.hShort(h.close) + " hs"; };
       // Próxima apertura: "a las 07:00" (hoy) o "el lunes a las 07:00".
@@ -3591,7 +3593,10 @@ const CONFIG = {
         const txt = HP.$("hrs-text");
         const h = HP.hcfg(), open = HP.isOpen(), st = HP.$("hrs-state"), warn = HP.$("hrs-warn");
         if (st) {
-          st.textContent = open ? "🟢 Abierto ahora · hasta las " + h.close : "🔴 Cerrado · abrimos " + HP.nextOpen();
+          const offToday = h.days.length && h.days.indexOf(HP.arDow(0)) < 0;
+          st.textContent = open ? "🟢 Abierto ahora · hasta las " + h.close
+            : offToday ? "🚫 Hoy " + HP.DOW[HP.arDow(0)] + " no abrimos · volvemos " + HP.nextOpen()
+            : "🔴 Cerrado · abrimos " + HP.nextOpen();
           st.className = "x-topbar" + (open ? "" : " is-closed");
           st.style.background = open ? "" : HP.redBar();
         }
@@ -3599,9 +3604,10 @@ const CONFIG = {
         txt.textContent = "🕗 Atendemos " + HP.hoursText();
         if (warn) {
           warn.hidden = open;
-          warn.textContent = h.block
+          const offT = h.days.length && h.days.indexOf(HP.arDow(0)) < 0;
+          warn.textContent = (offT ? "Hoy " + HP.DOW[HP.arDow(0)] + " no abrimos. " : "") + (h.block
             ? "Estamos cerrados. Tomamos pedidos " + HP.hoursText() + "."
-            : "Estamos cerrados. Tu pedido queda agendado y lo preparamos cuando abramos (" + HP.nextOpen() + ").";
+            : "Estamos cerrados. Tu pedido queda agendado y lo preparamos cuando abramos (" + HP.nextOpen() + ").");
         }
       };
       // Rojo de marca (del admin), oscurecido lo justo para que el texto blanco tenga 4.5:1.
