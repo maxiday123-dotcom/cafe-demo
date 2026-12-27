@@ -1565,6 +1565,15 @@ tr.is-highlight > :last-child { box-shadow: 12px 0 var(--fill-tertiary); }
   .x-layout-menu .photo-card__photos, .x-layout-menu .x-noimg { width: 132px; border-radius: 16px; }
   .x-layout-menu .photo-card__stage { border-radius: 16px; }
 }
+/* Foto ampliada. */
+.x-layout-menu .photo-card__photos img { cursor: zoom-in; }
+.x-zoom { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; align-content: center; gap: 12px; padding: 24px; background: rgba(10, 8, 6, 0.96); cursor: zoom-out; animation: x-zoom-in 0.18s ease-out; }
+.x-zoom img { max-width: min(92vw, 760px); max-height: 76vh; width: auto; height: auto; border-radius: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); object-fit: contain; }
+.x-zoom p { margin: 0; color: #f3ece3; font-family: var(--x-marker); font-size: 22px; text-align: center; }
+.x-zoom small { color: rgba(243, 236, 227, 0.6); font-size: 13px; }
+.x-zoom-on body { overflow: hidden; }
+@keyframes x-zoom-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .x-zoom { animation: none; } }
 
     </style>
     <script>
@@ -3737,6 +3746,30 @@ const CONFIG = {
           .then(() => { if (HP.sb) { HP.render(); return HP.loadRemote(); } })
           .catch(() => { /* sin Supabase: queda CONFIG */ });
       }
+
+      /* ---------- Foto grande al tocarla (piel "menu") ---------- */
+      // Tocás la foto de un producto: se abre grande. Tocás otra vez (o Esc): vuelve a la carta.
+      (function () {
+        let box = null;
+        const close = () => { if (box) { box.remove(); box = null; document.documentElement.classList.remove("x-zoom-on"); } };
+        document.addEventListener("click", (ev) => {
+          if (box) { close(); ev.preventDefault(); return; }
+          if (!document.documentElement.classList.contains("x-layout-menu")) return;
+          const img = ev.target.closest && ev.target.closest(".photo-card__photos img");
+          if (!img) return;
+          ev.preventDefault(); ev.stopPropagation();
+          const card = img.closest(".photo-card"), name = card && card.querySelector("h3") ? card.querySelector("h3").textContent : "";
+          box = document.createElement("div");
+          box.className = "x-zoom"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", name || "Foto");
+          box.innerHTML = '<img alt="" /><p></p><small>Tocá para volver</small>';
+          box.querySelector("img").src = img.currentSrc || img.src;
+          box.querySelector("img").alt = img.alt || name;
+          box.querySelector("p").textContent = name;
+          document.body.appendChild(box);
+          document.documentElement.classList.add("x-zoom-on");
+        }, true);
+        document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
+      })();
     </script>
     <script>/* hark.js */
 /* Page behaviors for Hark's component library: the nav, the theme toggle, tables and images. style-gates: data */
