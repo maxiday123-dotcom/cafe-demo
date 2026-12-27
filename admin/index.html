@@ -294,6 +294,11 @@ html.a-measure .a-ticket.a-ticket--58 .a-ticket__qr { width: 72%; }
 }
 @media (max-width: 420px) { .a-tabs { gap: 4px; padding: 0 12px 10px; } .a-tabs button { padding: 0 12px; font-size: 15px; } }
 
+/* Horario editable */
+.a-days { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
+.a-hrs-times .a-field { flex: 1 1 140px; }
+.a-hrs-times input { color: #1a1714; background: #fff; color-scheme: light; }
+
     </style>
     <script>window.ADMIN_STORE_URL = "../"; window.ADMIN_ASSET_BASE = "";</script>
     <script>
@@ -3529,9 +3534,9 @@ var qrcode = function() {
       const days = (h.days || []).slice().sort().map((d) => DOW[d]).join(", ");
       const ph = (v) => (v && /0000000|demo|\[PLACEHOLDER\]/i.test(v) ? v + "  (de ejemplo)" : v || "—");
       return '<section class="a-card"><h2>Ajustes</h2><p class="a-note">' + (DEMO
-        ? "En la demo se ven tal como están en config.js (solo lectura). En la versión real se editan acá y se publican en Supabase."
+        ? "El horario lo cambiás acá. El resto, en la demo, se ve como está en config.js (en la versión real también se edita acá)."
         : "Se editan en config.js o en site_config (Supabase).") + "</p></section>" +
-        '<section class="a-card"><h3>🕗 Horario</h3>' + kv([["Abre", (h.open || "") + " hs"], ["Cierra", (h.close || "") + " hs"], ["Días", h.daysLabel || days], ["Fuera de horario", h.block ? "No toma pedidos" : "Toma pedidos igual, marcados"]]) + "</section>" +
+        hoursCard() +
         '<section class="a-card"><h3>🛵 Envío</h3>' + kv([
           ["Envío a domicilio", s.enabled === false ? "No" : "Sí"], ["Retiro en el local", s.pickup === false ? "No" : "Sí"],
           ["Gratis hasta", (s.free_radius_km || 0) + " km"], ["Costo", fmt(s.fee || 0) + " hasta " + (s.max_km || 0) + " km"],
@@ -3545,6 +3550,38 @@ var qrcode = function() {
           '<div class="a-row"><button type="button" class="a-btn a-btn--danger" data-a="reset" id="a-reset">Reiniciar demo</button></div></section>' : "");
     }
   };
+
+  /* Horario editable (como en Hay Previa): días que abre, apertura, cierre y bloqueo fuera de horario.
+     Demo: se guarda en localStorage "<storageKey>:overrides".hours y la tienda lo toma al recargar. */
+  function hoursNow() {
+    const ov = (ls.get("overrides", {}) || {}).hours, h = Object.assign({}, C.hours || {}, ov || {});
+    const days = Array.isArray(h.days) ? h.days.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+    return { open: h.open || "09:00", close: h.close || "20:00", block: h.block === true, days, custom: !!ov };
+  }
+  function hoursCard() {
+    const h = hoursNow(), order = [1, 2, 3, 4, 5, 6, 0];
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    return '<section class="a-card" id="a-hours"><h3>🕗 Horario</h3>' +
+      '<p class="a-note">Marcá los días que abrís. Si un horario pasa la medianoche (ej. 20 a 2), cuenta para el día en que abre.</p>' +
+      '<div class="a-days">' + order.map((d) => '<label class="a-check"><input type="checkbox" data-hday="' + d + '"' + (h.days.indexOf(d) >= 0 ? " checked" : "") + " /> " + cap(DOW[d]) + "</label>").join("") + "</div>" +
+      '<div class="a-row a-hrs-times"><div class="a-field"><label for="a-h-open">Abre</label><input id="a-h-open" type="time" value="' + esc(h.open) + '" /></div>' +
+      '<div class="a-field"><label for="a-h-close">Cierra</label><input id="a-h-close" type="time" value="' + esc(h.close) + '" /></div></div>' +
+      '<label class="a-check"><input type="checkbox" id="a-h-block"' + (h.block ? " checked" : "") + " /> No tomar pedidos fuera de horario</label>" +
+      '<div class="a-row"><button type="button" class="a-btn a-btn--main" data-a="savehours">Guardar horario</button>' +
+      (h.custom ? '<button type="button" class="a-btn" data-a="resethours">Volver al horario original</button>' : "") + "</div></section>";
+  }
+  function saveHours() {
+    const box = document.getElementById("a-hours"); if (!box) return;
+    const days = Array.from(box.querySelectorAll("[data-hday]")).filter((i) => i.checked).map((i) => Number(i.dataset.hday));
+    const open = box.querySelector("#a-h-open").value, close = box.querySelector("#a-h-close").value;
+    if (!/^\d{2}:\d{2}$/.test(open) || !/^\d{2}:\d{2}$/.test(close)) { toast("Completá la hora de apertura y de cierre.", true); return; }
+    if (!days.length) { toast("Marcá al menos un día.", true); return; }
+    const ov = ls.get("overrides", {}) || {};
+    ov.hours = { open, close, days, block: box.querySelector("#a-h-block").checked };
+    ls.set("overrides", ov);
+    toast("Horario guardado ✔ La tienda lo muestra al recargar.");
+    draw();
+  }
 
   /* ======================================================================
      ACCIONES
@@ -3568,6 +3605,8 @@ var qrcode = function() {
         .catch((e) => toast("No se pudo cambiar el estado: " + ((e && e.message) || "error"), true));
     }
     else if (a === "saveprod") saveProd(b.dataset.id);
+    else if (a === "savehours") saveHours();
+    else if (a === "resethours") { const ov = ls.get("overrides", {}) || {}; delete ov.hours; ls.set("overrides", ov); toast("Volvió el horario original ✔"); draw(); }
     else if (a === "photosave") {
       const id = b.dataset.id, pend = A.pending[id], p = prodOf(id) || {};
       if (!pend || !pend.url) return;
