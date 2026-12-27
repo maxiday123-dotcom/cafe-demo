@@ -1591,6 +1591,7 @@ const CONFIG = {
      demo: false → usa Supabase (site_config, insumos, place_order,
                    order_status) con supabaseUrl/supabaseKey del cliente. */
   demo: true,
+  sync: { url: "https://arwyemhnnoacyqqfmhny.supabase.co", key: "sb_publishable_z-8HsTYkD1HeDhAaKoKZBw_XHNvqmS0" }, // demo compartida entre dispositivos (Supabase, tabla demo_kv). Vacío = solo este navegador.
   supabaseUrl: "",          // [PLACEHOLDER] p. ej. "https://xxxx.supabase.co" (solo con demo:false)
   supabaseKey: "",          // [PLACEHOLDER] clave pública (publishable/anon)
   storageKey: "cafe-demo",  // prefijo de localStorage en modo demo
@@ -1880,6 +1881,95 @@ const CONFIG = {
     </div>
     <a class="x-cta x-float" id="cart-float" href="#pedido" hidden>Ver pedido</a>
 
+    <script>
+/* ======================================================================
+   SYNC DEMO — comparte los datos de la demo entre dispositivos.
+   La demo guarda todo en localStorage ("<storageKey>:<clave>"). Este
+   script copia esas claves a una tabla de Supabase (public.demo_kv) y
+   trae los cambios de otros dispositivos cada pocos segundos, avisando
+   a la tienda y al panel con un evento "storage" (que ya escuchan).
+   Se activa solo si CONFIG.sync = { url, key } y CONFIG.demo es true.
+   Claves compartidas: pedidos, stock, ajustes, fotos y mesas.
+   Quedan locales: carrito, "visto" del panel, papel de ticket, etc.
+   ====================================================================== */
+(function () {
+  const C = (typeof CONFIG !== "undefined" && CONFIG) || window.CONFIG || {};
+  const S = C.sync || {};
+  if (!C.demo || !S.url || !S.key || !window.fetch || !window.localStorage) return;
+  const STORE = C.storageKey || "store";
+  const PRE = STORE + ":";
+  const SHARED = /^(orders|stock|overrides|tables|tables-closed|photo:.+)$/;
+  const API = S.url.replace(/\/+$/, "") + "/rest/v1/demo_kv";
+  const H = { apikey: S.key, Authorization: "Bearer " + S.key, "Content-Type": "application/json" };
+  const ls = window.localStorage;
+  const rawSet = Storage.prototype.setItem, rawRemove = Storage.prototype.removeItem;
+  let ready = false, last = "1970-01-01T00:00:00Z", applying = false;
+  const queue = {};
+  const shared = (k) => typeof k === "string" && k.indexOf(PRE) === 0 && SHARED.test(k.slice(PRE.length));
+
+  function push(k, v) {
+    const key = k.slice(PRE.length);
+    if (!ready) { queue[key] = v; return; }
+    fetch(API + "?on_conflict=store,key", {
+      method: "POST", headers: Object.assign({ Prefer: "resolution=merge-duplicates,return=minimal" }, H),
+      body: JSON.stringify({ store: STORE, key, value: v })
+    }).catch(() => { /* sin red: queda local y se reintenta en el próximo cambio */ });
+  }
+
+  // Cada escritura de una clave compartida también va a Supabase.
+  Storage.prototype.setItem = function (k, v) {
+    rawSet.call(this, k, v);
+    if (this === ls && !applying && shared(k)) push(k, String(v));
+  };
+  Storage.prototype.removeItem = function (k) {
+    rawRemove.call(this, k);
+    if (this === ls && !applying && shared(k)) push(k, null); // null = borrado
+  };
+
+  function apply(rows) {
+    let changed = false;
+    rows.forEach((r) => {
+      if (r.updated_at > last) last = r.updated_at;
+      if (!SHARED.test(r.key)) return;
+      const k = PRE + r.key, cur = ls.getItem(k);
+      if (r.value === null ? cur === null : cur === r.value) return;
+      applying = true;
+      try { if (r.value === null) rawRemove.call(ls, k); else rawSet.call(ls, k, r.value); } catch (e) { /* sin espacio */ }
+      applying = false;
+      changed = true;
+      try { window.dispatchEvent(new StorageEvent("storage", { key: k, newValue: r.value, storageArea: ls })); } catch (e) { /* viejo */ }
+    });
+    return changed;
+  }
+
+  function pull(since) {
+    const q = "?select=key,value,updated_at&store=eq." + encodeURIComponent(STORE) +
+      (since ? "&updated_at=gt." + encodeURIComponent(since) : "") + "&order=updated_at.asc";
+    return fetch(API + q, { headers: H }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+  }
+
+  // Arranque: lo de Supabase manda. Lo que este dispositivo escribió antes de
+  // tenerlo, sube solo si Supabase no tenía esa clave.
+  pull("").then((rows) => {
+    const have = {};
+    rows.forEach((r) => { have[r.key] = true; });
+    apply(rows);
+    ready = true;
+    Object.keys(queue).forEach((key) => { if (!have[key]) push(PRE + key, queue[key]); });
+    // Primera vez en este dispositivo: sube lo que ya tenía guardado de antes.
+    if (!rows.length) Object.keys(ls).forEach((k) => { if (shared(k)) push(k, ls.getItem(k)); });
+  }).catch(() => { ready = true; });
+
+  // Cambios de otros dispositivos: cada 4 s (con un margen para no perder nada).
+  setInterval(() => {
+    if (!ready || document.hidden) return;
+    const since = new Date(new Date(last).getTime() - 5000).toISOString();
+    pull(since).then(apply).catch(() => { /* reintenta en 4 s */ });
+  }, 4000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && ready) pull("").then(apply).catch(() => {}); });
+})();
+
+    </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
     <script>
       /* ================================================================
